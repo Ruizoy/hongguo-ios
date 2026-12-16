@@ -291,7 +291,8 @@ final class HongguoQATests: XCTestCase {
     func testHomeChannelsOpenOnRecommendationAndRespondToTouches() {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.ooiua.hongguo.ios")
-        let channels = [("latest", "最新"), ("live_action", "真人剧"), ("comic", "漫剧"), ("guess", "推荐")]
+        let channels = [("following", "关注"), ("comic", "漫剧"), ("live_action", "真人剧"), ("guess", "推荐")]
+        let tabs = ["首页", "历史", "收藏", "我的"]
 
         for theme in ["immersive", "warm", "cards"] {
             app.launchArguments = ["--live", "-theme", theme, "-hasChosenTheme", "YES", "-updates.checkOnLaunch", "NO"]
@@ -305,6 +306,9 @@ final class HongguoQATests: XCTestCase {
 
             let buttons = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "home.channel.")).allElementsBoundByIndex
             XCTAssertEqual(buttons.sorted { $0.frame.minX < $1.frame.minX }.map(\.label), channels.map(\.1), theme)
+            let tabButtons = tabs.map { app.tabBars.buttons[$0] }
+            for tab in tabButtons { XCTAssertTrue(tab.waitForExistence(timeout: 5), theme) }
+            XCTAssertEqual(tabButtons.sorted { $0.frame.minX < $1.frame.minX }.map(\.label), tabs, theme)
             for (id, label) in channels {
                 let button = app.buttons["home.channel.\(id)"]
                 XCTAssertTrue(button.isHittable, "\(theme) / \(label)")

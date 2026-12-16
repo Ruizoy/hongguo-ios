@@ -1073,7 +1073,7 @@ private func checkCatalogue(resources: URL) async throws {
     precondition(CatalogueFixture.requests == detailAndSearch)
     print("PASS catalogue detail route, empty-data retry, ordered IDs, cache, refusal and empty search")
 
-    precondition(HomeChannel.allCases.map(\.title) == ["最新", "真人剧", "漫剧", "推荐"])
+    precondition(HomeChannel.allCases.map(\.title) == ["关注", "漫剧", "真人剧", "推荐"])
     precondition(HomeChannel.preferred == .recommendation)
     let liveAction = HomeChannel.liveAction.rawValue
     let firstPage = try await api.home(feed: liveAction, offset: 0)
