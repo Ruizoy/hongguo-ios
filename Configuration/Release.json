@@ -1,6 +1,6 @@
 {
-  "version": "0.2.5",
-  "build": 44,
+  "version": "0.2.6",
+  "build": 45,
   "repository": "Ruizoy/hongguo-ios",
   "minimumOSVersion": "16.0",
   "minimumBuildSDK": "27.1",

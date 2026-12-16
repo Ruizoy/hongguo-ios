@@ -77,10 +77,10 @@ enum UpdateError: LocalizedError {
 }
 
 enum UpdateRules {
-    private static let distributionURL = URL(string: "https://raw.githubusercontent.com/OOIUa/hongguo-ios/main/distribution/")!
+    private static let distributionURL = URL(string: "https://raw.githubusercontent.com/Ruizoy/hongguo-ios/main/distribution/")!
     static let manifestURL = distributionURL.appendingPathComponent("update.json")
     static let sourceURL = distributionURL.appendingPathComponent("source.json")
-    static let releasesAPIURL = URL(string: "https://api.github.com/repos/OOIUa/hongguo-ios/releases?per_page=10")!
+    static let releasesAPIURL = URL(string: "https://api.github.com/repos/Ruizoy/hongguo-ios/releases?per_page=10")!
     static let maximumManifestBytes = 64 * 1024
     static let maximumReleasesBytes = 512 * 1024
     static let maximumIPABytes = 512 * 1024 * 1024
@@ -149,7 +149,7 @@ enum UpdateRules {
     }
     static func betaManifestURL(tag: String, route: UpdateRoute) -> URL? {
         guard validBetaTag(tag) else { return nil }
-        let official = "https://github.com/OOIUa/hongguo-ios/releases/download/\(tag)/update.json"
+        let official = "https://github.com/Ruizoy/hongguo-ios/releases/download/\(tag)/update.json"
         return URL(string: route.prefix + official)
     }
     static func newestBetaTag(from releasesData: Data) throws -> String? {
@@ -188,7 +188,7 @@ enum UpdateRules {
         guard let official = officialAsset(manifest.downloadURL) else { throw UpdateError.invalidAddress }
         if let expectedTag {
             guard validBetaTag(expectedTag),
-                  official.path.hasPrefix("/OOIUa/hongguo-ios/releases/download/\(expectedTag)/") else {
+                  official.path.hasPrefix("/Ruizoy/hongguo-ios/releases/download/\(expectedTag)/") else {
                 throw UpdateError.invalidAddress
             }
         }
