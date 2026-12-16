@@ -37,8 +37,8 @@ final class CatalogLoader: ObservableObject {
         isLoading = true
         error = nil
         // 缓存的整组先上屏可刷，网络回来再合并新推荐，不黑屏等。
+        // 这里不预取封面：首屏先播视频，封面预取等首帧出来后再做。
         dramas = cached
-        preloadCovers(after: 0)
     }
 
     /// 关注频道走本地追更+收藏，不发网络请求。
@@ -131,8 +131,8 @@ final class CatalogLoader: ObservableObject {
     /// Fills URLCache, which AsyncImage reads, with the next covers (about 50 KB each, cacheable for a year).
     func preloadCovers(after index: Int) {
         guard dramas.indices.contains(index) else { return }
-        // 当前 + 后面 12 部封面进内存缓存，滑动时直接出图。
-        let urls = dramas[index...].prefix(13).map(\.coverURL).filter { preloadedCovers.insert($0).inserted }
+        // 只预取后面 2 部封面（当前部已在播，不需要封面），多了抢视频带宽和解码。
+        let urls = dramas.dropFirst(index + 1).prefix(2).map(\.coverURL).filter { preloadedCovers.insert($0).inserted }
         Task { @MainActor in CoverImageCache.prefetch(urls) }
     }
 }

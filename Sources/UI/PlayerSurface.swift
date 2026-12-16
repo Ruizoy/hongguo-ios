@@ -214,20 +214,44 @@ final class PlayerLayerHost: UIView {
 }
 
 /// A layer of its own per player, for the home feed's previews.
+/// 透明底：没出首帧前让下面的封面占位透出来，首帧画上后由调用方撤掉封面。
 struct PlayerLayerView: UIViewRepresentable {
     let player: AVPlayer
     let onFirstFrame: () -> Void
     func makeCoordinator() -> Coordinator { Coordinator(onFirstFrame) }
     func makeUIView(context: Context) -> UIView {
         let view = PlayerLayerHost()
+        view.backgroundColor = .clear
+        view.isOpaque = false
+        view.playerLayer.backgroundColor = UIColor.clear.cgColor
+        view.playerLayer.isOpaque = false
         view.playerLayer.videoGravity = .resizeAspect
         view.playerLayer.player = player
         context.coordinator.observation = view.playerLayer.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak coordinator = context.coordinator] layer, _ in if layer.isReadyForDisplay { DispatchQueue.main.async { coordinator?.ready() } } }
         return view
     }
-    func updateUIView(_ uiView: UIView, context: Context) { (uiView as? PlayerLayerHost)?.playerLayer.player = player }
+    func updateUIView(_ uiView: UIView, context: Context) {
+        guard let host = uiView as? PlayerLayerHost else { return }
+        if host.playerLayer.player !== player {
+            // 换了 player 就重置首帧回调，别让上一部的 sent 挡住这一部的撤封面。
+            context.coordinator.reset(callback: onFirstFrame)
+            host.playerLayer.player = player
+        } else {
+            context.coordinator.callback = onFirstFrame
+        }
+        if host.playerLayer.isReadyForDisplay {
+            DispatchQueue.main.async { [weak coordinator = context.coordinator] in coordinator?.ready() }
+        }
+    }
     static func dismantleUIView(_ uiView: UIView, coordinator: Coordinator) { coordinator.observation = nil; (uiView as? PlayerLayerHost)?.playerLayer.player = nil }
-    final class Coordinator { var observation: NSKeyValueObservation?; private var sent = false; let callback: () -> Void; init(_ callback: @escaping () -> Void) { self.callback = callback }; func ready() { guard !sent else { return }; sent = true; callback() } }
+    final class Coordinator {
+        var observation: NSKeyValueObservation?
+        private var sent = false
+        var callback: () -> Void
+        init(_ callback: @escaping () -> Void) { self.callback = callback }
+        func reset(callback: @escaping () -> Void) { sent = false; self.callback = callback }
+        func ready() { guard !sent else { return }; sent = true; callback() }
+    }
 }
 
 struct PlayerSurfaceView: UIViewRepresentable {

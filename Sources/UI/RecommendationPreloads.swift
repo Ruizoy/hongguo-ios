@@ -86,7 +86,8 @@ final class RecommendationPreloads {
 
     private var slots: [Slot] = []
 
-    func request(_ card: Drama, owner: String?, quality: String, resume: LibraryEntry?, recent: RecentFeedPreviews? = nil) async {
+    func request(_ card: Drama, owner: String?, quality: String, resume: LibraryEntry?, recent: RecentFeedPreviews? = nil,
+                 priority: TaskPriority = .userInitiated) async {
         if let recent, await recent.contains(card, owner: owner, quality: quality, resume: resume) { return }
         guard !Task.isCancelled else { return }
         if let index = slots.firstIndex(where: { $0.drama.id == card.id }) {
@@ -99,7 +100,7 @@ final class RecommendationPreloads {
         if slots.count == 2 { slots.removeFirst() }
         let slot = Slot(drama: card, owner: owner, quality: quality, resume: resume)
         slots.append(slot)
-        slot.resolving = Task(priority: .userInitiated) { [weak slot, weak self, weak recent] in
+        slot.resolving = Task(priority: priority) { [weak slot, weak self, weak recent] in
             do {
                 let detail = try await DramaAPI.shared.detail(drama: card)
                 try Task.checkCancellation()

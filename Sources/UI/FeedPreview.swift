@@ -25,6 +25,9 @@ final class FeedPreview: ObservableObject {
     @Published private(set) var episodeID: String?
     @Published private(set) var player: AVQueuePlayer?
     @Published private(set) var rendered = false
+    /// 首帧已上屏（或已确认在播放）：封面占位立刻撤掉，不等续播 seek 完成。
+    /// 与 rendered 分开，rendered 仍表示 seek 落定、可以长按/记帧。
+    @Published private(set) var hasFirstFrame = false
     @Published private(set) var paused = false
     @Published private(set) var ended = false
     @Published private(set) var failed = false
@@ -333,6 +336,9 @@ final class FeedPreview: ObservableObject {
     }
 
     private func install(_ player: AVQueuePlayer, item: AVPlayerItem, startAt: Double = 0, finished: Bool = false) {
+        layerReady = false
+        hasFirstFrame = false
+        rendered = false
         let ticket = self.ticket
         watchToken = WatchTimeTracker.shared.bind()
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
@@ -382,7 +388,13 @@ final class FeedPreview: ObservableObject {
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.25, preferredTimescale: 600), queue: .main) { [weak self] time in
             let current = time.seconds
             Task { @MainActor in
-                guard let self, self.ticket == ticket, !self.ended, self.pendingSeek == nil else { return }
+                guard let self, self.ticket == ticket, !self.ended else { return }
+                // 兜底：时间在走就是已经在播，封面占位不能再盖着画面
+                // （isReadyForDisplay 偶发不回调时靠这条撤封面）。
+                if current.isFinite, current > 0, self.player?.timeControlStatus == .playing {
+                    self.hasFirstFrame = true
+                }
+                guard self.pendingSeek == nil else { return }
                 self.updateProgress(current)
             }
         }
@@ -402,6 +414,7 @@ final class FeedPreview: ObservableObject {
                     self.pendingSeek = nil
                     guard completed else { self.playbackFailed(); return }
                     self.rendered = self.layerReady
+                    if self.layerReady { self.hasFirstFrame = true }
                     if !self.ended { self.updateProgress(self.position) }
                     if !self.paused { self.player?.play() }
                     self.refreshWatchTime()
@@ -426,6 +439,8 @@ final class FeedPreview: ObservableObject {
     func markRendered(for player: AVPlayer) {
         guard self.player === player else { return }
         layerReady = true
+        // 首帧一出来就撤封面占位，不等续播 seek 落定。
+        hasFirstFrame = true
         if pendingSeek == nil { rendered = true }
     }
 
@@ -497,7 +512,7 @@ final class FeedPreview: ObservableObject {
         stream?.close(); stream = nil
         if let url = pinnedURL { Task { await MediaPreparer.shared.unpin(url) } }; pinnedURL = nil
         currentQuality = ""; pendingSeek = nil; layerReady = false
-        holding = false; dramaID = nil; episodeID = nil; detail = nil; rendered = false; paused = false; ended = false; failed = false; progress = 0
+        holding = false; dramaID = nil; episodeID = nil; detail = nil; rendered = false; hasFirstFrame = false; paused = false; ended = false; failed = false; progress = 0
     }
 }
 

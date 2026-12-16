@@ -37,21 +37,28 @@ enum CoverImageCache {
     }
 
     static func prefetch(_ urlStrings: [String]) {
-        for urlString in urlStrings where cached(urlString) == nil && inFlight[urlString] == nil {
-            Task(priority: .utility) { _ = await load(urlString) }
+        // 串行低优先级预取，别一窝蜂下载+解码抢首帧的网络和 CPU。
+        let pending = urlStrings.filter { cached($0) == nil && inFlight[$0] == nil }
+        guard !pending.isEmpty else { return }
+        Task(priority: .utility) {
+            for urlString in pending { _ = await load(urlString) }
         }
     }
 }
 
 /// 先查内存缓存同步出图，没有才异步加载；加载中是暖色渐变不是黑屏。
+/// loadIfMissing=false 时只用内存里现成的封面占位，不发网络、不解码，
+/// 推荐流/播放页用这个，封面永远不跟视频抢带宽。
 struct CachedCoverView: View {
     let urlString: String
     var fill = true
+    var loadIfMissing = true
     @State private var image: UIImage?
 
-    init(urlString: String, fill: Bool = true) {
+    init(urlString: String, fill: Bool = true, loadIfMissing: Bool = true) {
         self.urlString = urlString
         self.fill = fill
+        self.loadIfMissing = loadIfMissing
         _image = State(initialValue: CoverImageCache.cached(urlString))
     }
 
@@ -65,7 +72,7 @@ struct CachedCoverView: View {
             }
         }
         .task(id: urlString) {
-            if image == nil { image = await CoverImageCache.load(urlString) }
+            if loadIfMissing, image == nil { image = await CoverImageCache.load(urlString) }
         }
     }
 }

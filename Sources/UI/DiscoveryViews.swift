@@ -76,15 +76,18 @@ private struct RecommendationPreloadEffect: ViewModifier {
         let targets = targets
         return content.task(id: targets) {
             guard !targets.isEmpty else { return }
-            // 下一部立刻预加载封面+视频，第二部随后；快速连刷时只留最新目标。
+            // 调用方已保证当前部首帧出来才给目标：下一部立刻预热到首帧，
+            // 第二部延后低优先级，别跟当前部缓冲抢带宽。
             try? await Task.sleep(for: .milliseconds(40))
-            for target in targets {
+            for (offset, target) in targets.enumerated() {
+                if offset > 0 { try? await Task.sleep(for: .milliseconds(700)) }
                 guard !Task.isCancelled, model.preloadRecommend, model.tabSelection.index == 0,
                       account.historyOwner == target.owner, model.playbackQuality == target.quality,
                       model.playback == nil else { return }
                 CoverImageCache.prefetch([target.card.coverURL])
                 await model.recommendationPreloads.request(target.card, owner: target.owner, quality: target.quality,
-                                                     resume: target.resume, recent: recent)
+                                                     resume: target.resume, recent: recent,
+                                                     priority: offset == 0 ? .userInitiated : .utility)
             }
         }
     }
@@ -290,7 +293,9 @@ struct HomeView: View {
             let earlyCached = await RecommendationHistory.shared.mostRecentHomeDramas()
             guard !Task.isCancelled, feed == .recommendation else { return }
             if !earlyCached.isEmpty { loader.hydrateStartupCache(earlyCached) }
-            _ = await account.waitForInitialVerificationIfNeeded(timeout: 0.8)
+            // 有缓存已在播就多等校验完成再拉网络流，避免匿名流→账号流换流重载；
+            // 没缓存时短等，首屏画面优先。
+            _ = await account.waitForInitialVerificationIfNeeded(timeout: earlyCached.isEmpty ? 0.8 : 2.5)
             guard !Task.isCancelled, feed == .recommendation else { return }
             let owner = account.guessOwner
             let historyKey = account.guessHistoryKey
@@ -501,6 +506,7 @@ private struct ImmersiveFeed: View {
         .modifier(RecommendationPreloadEffect(candidates: nextRecommendations, recent: preview.recent))
         .task(id: nearbyIDs) { await preview.frames.warm(nearbyIDs) }
         .onChange(of: loader.isLoading) { if !$0 { prefetch() } }
+        .onChange(of: preview.hasFirstFrame) { if $0 { prefetch() } }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
             preview.recent.clearMedia()
         }
@@ -701,15 +707,16 @@ private struct ImmersiveFeed: View {
     private var isLast: Bool { index >= loader.dramas.count - 1 }
 
     private var nextRecommendations: [Drama] {
-        // 不等当前部播出首帧就预加载后面两部，刷过去不卡封面。
-        guard visible, discussion == nil, !preview.failed else { return [] }
+        // 当前部首帧出来后才预加载后面两部：打开先出画面，刷过去也已预热。
+        guard visible, discussion == nil, !preview.failed, preview.hasFirstFrame else { return [] }
         return [index + 1, index + 2].compactMap {
             loader.dramas.indices.contains($0) ? loader.dramas[$0] : nil
         }
     }
 
     private var nearbyIDs: [String] {
-        guard feed == .recommendation, visible, scenePhase == .active, model.playback == nil else { return [] }
+        guard feed == .recommendation, visible, scenePhase == .active, model.playback == nil,
+              preview.hasFirstFrame else { return [] }
         let center = index
         return [center, center - 1, center + 1, center - 2, center + 2].compactMap {
             loader.dramas.indices.contains($0) ? loader.dramas[$0].id : nil
@@ -719,7 +726,8 @@ private struct ImmersiveFeed: View {
     private func prefetch() {
         guard visible, model.playback == nil, model.tabSelection.index == 0 else { return }
         let index = self.index
-        loader.preloadCovers(after: index)
+        // 封面预取等首帧后，首屏带宽全给视频。
+        if preview.hasFirstFrame { loader.preloadCovers(after: index) }
         if index >= loader.dramas.count - 3 && loader.hasMore && loader.error == nil && !loader.isLoading { load(false) }
     }
 
@@ -792,7 +800,7 @@ private struct ImmersiveFeed: View {
             // 先出最近观看封面垫底 + 小提示，不黑屏转圈。
             ZStack {
                 if let last = library.visibleHistory(owner: account.historyOwner, cloud: account.history).first {
-                    CachedCoverView(urlString: last.drama.coverURL).ignoresSafeArea()
+                    CachedCoverView(urlString: last.drama.coverURL, loadIfMissing: false).ignoresSafeArea()
                     Color.black.opacity(0.45).ignoresSafeArea()
                 }
                 VStack(spacing: 16) {
@@ -976,22 +984,25 @@ private struct ImmersivePage: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
+            // 封面只是加载占位，垫在播放层下面；首帧一出来立刻撤掉，播放时不叠封面。
             // The cover only paints the page; a fill-scaled image must not widen the layout of the overlays.
             Color.black.overlay {
-                if !active || !preview.rendered {
+                if !active || !preview.hasFirstFrame {
                     if recommendation, let image = frames.find(drama, history: watchedEntry,
                                                                playingEpisodeID: active ? preview.episodeID : nil,
                                                                owner: account.historyOwner, quality: model.playbackQuality) {
                         Image(decorative: image, scale: 1).resizable().scaledToFit()
                     } else {
-                        CachedCoverView(urlString: drama.coverURL)
+                        CachedCoverView(urlString: drama.coverURL, loadIfMissing: false)
                     }
                 }
             }.clipped()
             if active, let player = preview.player {
+                // 不能用 opacity 0 藏播放层等首帧：图层不可见时 isReadyForDisplay
+                // 可能永不回调，封面就会一直盖着。播放层本身透明，没出帧前
+                // 下面的封面占位透出来，首帧画上后封面随 hasFirstFrame 撤掉。
                 PlayerLayerView(player: player) { preview.markRendered(for: player) }
                     .id(ObjectIdentifier(player))
-                    .opacity(preview.rendered ? 1 : 0)
                     .allowsHitTesting(false)
             }
             if !commentsOpen && active {

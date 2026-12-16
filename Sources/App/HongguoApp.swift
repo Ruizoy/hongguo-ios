@@ -38,8 +38,8 @@ struct RootView: View {
         }
         .modifier(LaunchUpdatePrompt(deferred: updatePromptDeferred))
         .task {
-            // 首屏推荐先走缓存/匿名流，登录校验稍后并行，不抢首帧网络。
-            try? await Task.sleep(nanoseconds: 800_000_000)
+            // 登录校验立刻跑：延迟校验会让首屏先按匿名流加载、校验完再换账号流重载，
+            // 画面等于打开两次。缓存剧先播，校验与播放并行。
             if AccountService.shared.hasCredentials { await AccountService.shared.verify() }
         }
     }
