@@ -756,10 +756,12 @@ enum PublicEpisodeSource { struct Failure: Error {} }
         guard let defaults = UserDefaults(suiteName: suite) else { preconditionFailure("Unable to create test UserDefaults") }
         defer { defaults.removePersistentDomain(forName: suite) }
 
+        // 旧版右侧默认调音量存的是旧键；升级后右侧默认切集，旧值不沿用。
+        defaults.set(LandscapeVerticalGesture.volume.rawValue, forKey: "playerGestureRightVertical")
         let initial = PlayerGestureSettings.load(from: defaults)
         precondition(initial.leftVertical == .brightness)
         precondition(initial.middleVertical == .switchEpisode)
-        precondition(initial.rightVertical == .volume)
+        precondition(initial.rightVertical == .switchEpisode)
         precondition(initial.horizontal == .seek)
         precondition(initial.hasAnyEnabled)
 
@@ -796,12 +798,12 @@ enum PublicEpisodeSource { struct Failure: Error {} }
         precondition(!PlayerGestureRules.mayStartLandscapeDrag(downX: 500, downY: 380, width: 1000, height: 400, leftEdge: 40, rightEdge: 40, topEdge: 60, bottomEdge: 40))
 
         precondition(PlayerGestureRules.resolveLandscapeGestureKind(downX: 200, width: 1000, dx: 10, dy: -60, settings: initial) == .brightness)
-        precondition(PlayerGestureRules.resolveLandscapeGestureKind(downX: 800, width: 1000, dx: 10, dy: -60, settings: initial) == .volume)
+        precondition(PlayerGestureRules.resolveLandscapeGestureKind(downX: 800, width: 1000, dx: 10, dy: -60, settings: initial) == .switchEpisode)
         precondition(PlayerGestureRules.resolveLandscapeGestureKind(downX: 200, width: 1000, dx: 80, dy: 12, settings: initial) == .horizontalSeek)
         precondition(PlayerGestureRules.resolveLandscapeGestureKind(downX: 299, width: 900, dx: 2, dy: -60, settings: initial) == .brightness)
         precondition(PlayerGestureRules.resolveLandscapeGestureKind(downX: 300, width: 900, dx: 2, dy: -60, settings: initial) == .switchEpisode)
         precondition(PlayerGestureRules.resolveLandscapeGestureKind(downX: 599, width: 900, dx: 2, dy: 60, settings: initial) == .switchEpisode)
-        precondition(PlayerGestureRules.resolveLandscapeGestureKind(downX: 600, width: 900, dx: 2, dy: 60, settings: initial) == .volume)
+        precondition(PlayerGestureRules.resolveLandscapeGestureKind(downX: 600, width: 900, dx: 2, dy: 60, settings: initial) == .switchEpisode)
         precondition(PlayerGestureRules.resolveLandscapeGestureKind(downX: 450, width: 900, dx: 60, dy: 2, settings: initial) == .horizontalSeek)
         precondition(PlayerGestureRules.resolveLandscapeGestureKind(downX: 800, width: 900, dx: -60, dy: 2, settings: initial) == .horizontalSeek)
 
@@ -828,15 +830,17 @@ enum PublicEpisodeSource { struct Failure: Error {} }
         precondition(PlayerGestureRules.resolveLandscapeGestureKind(downX: 800, width: 1000, dx: 5, dy: 50, settings: switchRight) == .switchEpisode)
         precondition(PlayerGestureRules.resolveLandscapeGestureKind(downX: 800, width: 1000, dx: -80, dy: 15, settings: switchRight) == nil)
 
-        // At 400 points tall, the projected drag must reach 120 points in either direction.
-        precondition(PlayerGestureRules.episodeDirection(translation: -120, velocity: 0, height: 400) == 1)
-        precondition(PlayerGestureRules.episodeDirection(translation: 120, velocity: 0, height: 400) == -1)
-        precondition(PlayerGestureRules.episodeDirection(translation: -119, velocity: 0, height: 400) == 0)
-        precondition(PlayerGestureRules.episodeDirection(translation: 119, velocity: 0, height: 400) == 0)
-        precondition(PlayerGestureRules.episodeDirection(translation: -120, velocity: 0, height: 800) == 0)
+        // At 400 points tall, the projected drag must reach 50 points (height/8) in either direction.
+        precondition(PlayerGestureRules.episodeDirection(translation: -50, velocity: 0, height: 400) == 1)
+        precondition(PlayerGestureRules.episodeDirection(translation: 50, velocity: 0, height: 400) == -1)
+        precondition(PlayerGestureRules.episodeDirection(translation: -49, velocity: 0, height: 400) == 0)
+        precondition(PlayerGestureRules.episodeDirection(translation: 49, velocity: 0, height: 400) == 0)
+        precondition(PlayerGestureRules.episodeDirection(translation: -120, velocity: 0, height: 800) == 1)
         precondition(PlayerGestureRules.episodeDirection(translation: -30, velocity: -500, height: 400) == 1)
         precondition(PlayerGestureRules.episodeDirection(translation: 30, velocity: 500, height: 400) == -1)
-        precondition(PlayerGestureRules.episodeDirection(translation: 150, velocity: -500, height: 400) == 0)
+        precondition(PlayerGestureRules.episodeDirection(translation: 150, velocity: -500, height: 400) == -1)
+        // A flick with almost no real travel never switches, however fast.
+        precondition(PlayerGestureRules.episodeDirection(translation: -10, velocity: -1000, height: 400) == 0)
         // Portrait sideways-seek release arbitration: sideways commits, clear vertical turn cancels seek and switches episodes, ambiguous cancels.
         precondition(PlayerGestureRules.portraitSeekOutcome(dx: 120, dy: 20, height: 800) == .commitSeek)
         precondition(PlayerGestureRules.portraitSeekOutcome(dx: -120, dy: -30, height: 800) == .commitSeek)

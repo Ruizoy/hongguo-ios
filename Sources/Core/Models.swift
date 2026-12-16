@@ -321,12 +321,15 @@ enum LandscapeHorizontalGesture: String, CaseIterable, Identifiable, Codable, Se
 struct PlayerGestureSettings: Equatable, Sendable {
     var leftVertical: LandscapeVerticalGesture = .brightness
     var middleVertical: LandscapeVerticalGesture = .switchEpisode
-    var rightVertical: LandscapeVerticalGesture = .volume
+    /// 横屏全屏右侧上下滑默认切集（上滑下一集、下滑上一集）；想调音量可在播放设置里改回。
+    var rightVertical: LandscapeVerticalGesture = .switchEpisode
     var horizontal: LandscapeHorizontalGesture = .seek
 
     static let leftVerticalKey = "playerGestureLeftVertical"
     static let middleVerticalKey = "playerGestureMiddleVertical"
-    static let rightVerticalKey = "playerGestureRightVertical"
+    // V2: 右侧默认值由调音量改为切集，旧键里存的默认音量不再沿用，升级后右侧直接能划集；
+    // 之后在设置里改的右侧动作存 V2 并正常保留。
+    static let rightVerticalKey = "playerGestureRightVerticalV2"
     static let horizontalKey = "playerGestureHorizontal"
 
     var hasAnyEnabled: Bool {
@@ -335,7 +338,7 @@ struct PlayerGestureSettings: Equatable, Sendable {
 
     static func load(from defaults: UserDefaults) -> PlayerGestureSettings {
         let left = LandscapeVerticalGesture.fromStored(defaults.string(forKey: leftVerticalKey), default: .brightness)
-        let right = LandscapeVerticalGesture.fromStored(defaults.string(forKey: rightVerticalKey), default: .volume)
+        let right = LandscapeVerticalGesture.fromStored(defaults.string(forKey: rightVerticalKey), default: .switchEpisode)
         // Preserve the choice to disable vertical swipes in installations that only had two regions.
         let middleDefault: LandscapeVerticalGesture = left == .none && right == .none ? .none : .switchEpisode
         return PlayerGestureSettings(
@@ -384,11 +387,14 @@ enum PlayerGestureRules {
         return .cancelSeek
     }
 
+    /// 横屏上下滑切集判定：与竖屏同档灵敏度（约屏高 1/8、48–120pt 封顶），
+    /// 不再要求滑够屏高三成，右侧轻划即可无感切集；仍需至少 24pt 真实位移防误触。
     static func episodeDirection(translation: Double, velocity: Double, height: Double) -> Int {
-        guard height > 0 else { return 0 }
+        guard height > 0, abs(translation) >= 24 else { return 0 }
+        let threshold = min(max(height / 8.0, 48), 120)
         let projected = translation + velocity * 0.18
-        if projected <= -height * 0.3 { return 1 }
-        if projected >= height * 0.3 { return -1 }
+        if projected <= -threshold { return 1 }
+        if projected >= threshold { return -1 }
         return 0
     }
 
