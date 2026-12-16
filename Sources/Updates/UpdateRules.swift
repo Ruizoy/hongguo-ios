@@ -124,7 +124,7 @@ enum UpdateRules {
     static func officialAsset(_ value: String) -> URL? {
         guard let url = secureURL(value), url.host?.lowercased() == "github.com", url.query == nil else { return nil }
         let path = url.path.split(separator: "/", omittingEmptySubsequences: false)
-        guard path.count == 7, path[0].isEmpty, path[1].lowercased() == "ooiua", path[2] == "hongguo-ios", path[3] == "releases", path[4] == "download",
+        guard path.count == 7, path[0].isEmpty, path[1].lowercased() == "ruizoy", path[2] == "hongguo-ios", path[3] == "releases", path[4] == "download",
               safeComponent(String(path[5]), maximum: 128), safeComponent(String(path[6]), maximum: 200), path[6].lowercased().hasSuffix(".ipa") else { return nil }
         return url
     }
