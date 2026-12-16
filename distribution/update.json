@@ -1,6 +1,6 @@
 {
-  "version": "0.2.5",
-  "build": 44,
+  "version": "0.2.6",
+  "build": 45,
   "minimumOSVersion": "16.0",
   "releaseNotes": [
     "片单新增概览和追更，可在连载剧详情页或选集面板添加追更，支持调整四个频道的顺序。",
@@ -8,12 +8,12 @@
     "优化深色模式下的搜索框、上新日历和热门榜单，改进云端收藏和真人剧预约。",
     "修复首页试看和正片声音偏小、切换页面后首页试看从头播放的问题。"
   ],
-  "publishedAt": "2026-12-16T07:26:36Z",
-  "downloadURL": "https://github.com/Ruizoy/hongguo-ios/releases/download/v0.2.5/Hongguo-iOS-0.2.5-unsigned.ipa",
-  "sha256": "1fe2b5e352416373579a6489bf2b0b6d39f8423bef8e28f6c5bb5d32d173ed72",
-  "size": 4382998,
+  "publishedAt": "2026-12-16T12:55:30Z",
+  "downloadURL": "https://github.com/Ruizoy/hongguo-ios/releases/download/v0.2.6/Hongguo-iOS-0.2.6-unsigned.ipa",
+  "sha256": "8852768d00d08115b2317a7f6d0381509f05409d6647ecadd90bb5b6d5954e65",
+  "size": 4383332,
   "mirrors": {
-    "gh-proxy": "https://gh-proxy.com/https://github.com/Ruizoy/hongguo-ios/releases/download/v0.2.5/Hongguo-iOS-0.2.5-unsigned.ipa",
-    "ghfast": "https://ghfast.top/https://github.com/Ruizoy/hongguo-ios/releases/download/v0.2.5/Hongguo-iOS-0.2.5-unsigned.ipa"
+    "gh-proxy": "https://gh-proxy.com/https://github.com/Ruizoy/hongguo-ios/releases/download/v0.2.6/Hongguo-iOS-0.2.6-unsigned.ipa",
+    "ghfast": "https://ghfast.top/https://github.com/Ruizoy/hongguo-ios/releases/download/v0.2.6/Hongguo-iOS-0.2.6-unsigned.ipa"
   }
 }

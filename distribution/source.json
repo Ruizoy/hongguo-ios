@@ -3,24 +3,24 @@
   "message": "软件开源地址：https://github.com/Ruizoy/hongguo-ios，如在使用中遇到问题/建议需求，请提交issue，本仓库不提供签名功能，请自行使用签名安装",
   "identifier": "ruizoy.hongguo-ios.source",
   "sourceURL": "https://raw.githubusercontent.com/Ruizoy/hongguo-ios/main/distribution/source.json",
-  "sourceicon": "https://raw.githubusercontent.com/Ruizoy/hongguo-ios/v0.2.5/distribution/icon.png",
+  "sourceicon": "https://raw.githubusercontent.com/Ruizoy/hongguo-ios/v0.2.6/distribution/icon.png",
   "apps": [
     {
       "name": "红果独立版",
       "type": "1",
       "bundleIdentifier": "com.ooiua.hongguo.ios",
-      "version": "0.2.5",
-      "build": 44,
+      "version": "0.2.6",
+      "build": 45,
       "minimumOSVersion": "16.0",
-      "versionDate": "2026-12-16T07:26:36Z",
+      "versionDate": "2026-12-16T12:55:30Z",
       "versionDescription": "片单新增概览和追更，可在连载剧详情页或选集面板添加追更，支持调整四个频道的顺序。\n发现页支持左右滑动切换短剧、漫剧和 AI 剧。播放器可切换原始比例和等比铺满，并记住选择。\n优化深色模式下的搜索框、上新日历和热门榜单，改进云端收藏和真人剧预约。\n修复首页试看和正片声音偏小、切换页面后首页试看从头播放的问题。\n未签名 IPA，需使用本人的证书签名后安装。",
       "lock": "0",
-      "downloadURL": "https://github.com/Ruizoy/hongguo-ios/releases/download/v0.2.5/Hongguo-iOS-0.2.5-unsigned.ipa",
+      "downloadURL": "https://github.com/Ruizoy/hongguo-ios/releases/download/v0.2.6/Hongguo-iOS-0.2.6-unsigned.ipa",
       "isLanZouCloud": "0",
-      "iconURL": "https://raw.githubusercontent.com/Ruizoy/hongguo-ios/v0.2.5/distribution/icon.png",
+      "iconURL": "https://raw.githubusercontent.com/Ruizoy/hongguo-ios/v0.2.6/distribution/icon.png",
       "tintColor": "E8463F",
-      "size": "4382998",
-      "sha256": "1fe2b5e352416373579a6489bf2b0b6d39f8423bef8e28f6c5bb5d32d173ed72"
+      "size": "4383332",
+      "sha256": "8852768d00d08115b2317a7f6d0381509f05409d6647ecadd90bb5b6d5954e65"
     }
   ]
 }
