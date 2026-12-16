@@ -49,7 +49,7 @@ private extension AppModel {
 }
 
 private struct RecommendationPreloadEffect: ViewModifier {
-    let candidate: Drama?
+    let candidates: [Drama]
     var recent: RecentFeedPreviews?
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var library: LibraryStore
@@ -63,24 +63,29 @@ private struct RecommendationPreloadEffect: ViewModifier {
         let resume: LibraryEntry?
     }
 
-    private var target: Target? {
-        guard let candidate, model.preloadRecommend, scenePhase == .active, model.tabSelection.index == 0,
-              model.playback == nil, model.openingDramaID == nil else { return nil }
-        return Target(card: candidate, owner: account.historyOwner, quality: model.playbackQuality,
-                      resume: model.watchedEntry(for: candidate))
+    private var targets: [Target] {
+        guard model.preloadRecommend, scenePhase == .active, model.tabSelection.index == 0,
+              model.playback == nil, model.openingDramaID == nil else { return [] }
+        return candidates.map {
+            Target(card: $0, owner: account.historyOwner, quality: model.playbackQuality,
+                   resume: model.watchedEntry(for: $0))
+        }
     }
 
     func body(content: Content) -> some View {
-        let target = target
-        return content.task(id: target) {
-            guard let target else { return }
-            // Avoid starting a lookup for every card passed during a fling.
-            try? await Task.sleep(for: .milliseconds(160))
-            guard !Task.isCancelled, model.preloadRecommend, model.tabSelection.index == 0,
-                  account.historyOwner == target.owner, model.playbackQuality == target.quality,
-                  model.playback == nil else { return }
-            await model.recommendationPreloads.request(target.card, owner: target.owner, quality: target.quality,
-                                                 resume: target.resume, recent: recent)
+        let targets = targets
+        return content.task(id: targets) {
+            guard !targets.isEmpty else { return }
+            // 下一部立刻预加载封面+视频，第二部随后；快速连刷时只留最新目标。
+            try? await Task.sleep(for: .milliseconds(40))
+            for target in targets {
+                guard !Task.isCancelled, model.preloadRecommend, model.tabSelection.index == 0,
+                      account.historyOwner == target.owner, model.playbackQuality == target.quality,
+                      model.playback == nil else { return }
+                CoverImageCache.prefetch([target.card.coverURL])
+                await model.recommendationPreloads.request(target.card, owner: target.owner, quality: target.quality,
+                                                     resume: target.resume, recent: recent)
+            }
         }
     }
 }
@@ -105,9 +110,11 @@ struct HomeView: View {
     }
 
     private var lastVisible: Int? { loader.dramas.lastIndex { visibleCards.contains($0.id) } }
-    private var nextClassicCard: Drama? {
-        guard feed == .recommendation, let lastVisible, loader.dramas.indices.contains(lastVisible + 1) else { return nil }
-        return loader.dramas[lastVisible + 1]
+    private var nextClassicCards: [Drama] {
+        guard let lastVisible else { return [] }
+        return [lastVisible + 1, lastVisible + 2].compactMap {
+            loader.dramas.indices.contains($0) ? loader.dramas[$0] : nil
+        }
     }
 
     private func visibilityChanged(_ id: String, _ visible: Bool) {
@@ -121,7 +128,7 @@ struct HomeView: View {
 
     var body: some View {
         Group {
-            if model.appearance == .immersive {
+            if true { // 魔改版固定沉浸推荐流
                 ImmersiveFeed(loader: loader, feed: $feed,
                               load: { load(reset: $0) }, onViewed: { onGuessViewed($0) }).toolbar(.hidden, for: .navigationBar)
             } else {
@@ -129,7 +136,7 @@ struct HomeView: View {
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { homeViewport = $0 }
                     .onChange(of: lastVisible) { _ in prefetchClassic() }
                     .onChange(of: loader.isLoading) { if !$0 { prefetchClassic() } }
-                    .modifier(RecommendationPreloadEffect(candidate: nextClassicCard))
+                    .modifier(RecommendationPreloadEffect(candidates: nextClassicCards))
             }
         }
         .navigationTitle("")
@@ -279,12 +286,11 @@ struct HomeView: View {
         startupTask?.cancel()
         loader.beginStartup()
         startupTask = Task {
-            // A slow login must not start an anonymous feed that immediately gets replaced.
-            if !(await account.waitForInitialVerificationIfNeeded(timeout: 4)) {
-                guard !Task.isCancelled, feed == .recommendation else { return }
-                loader.showStartupDelay()
-                await account.waitForInitialVerificationIfNeeded(timeout: nil)
-            }
+            // 首屏先出本机缓存封面可刷，登录校验在后台并行，不黑屏等。
+            let earlyCached = await RecommendationHistory.shared.mostRecentHomeDramas()
+            guard !Task.isCancelled, feed == .recommendation else { return }
+            if !earlyCached.isEmpty { loader.hydrateStartupCache(earlyCached) }
+            _ = await account.waitForInitialVerificationIfNeeded(timeout: 0.8)
             guard !Task.isCancelled, feed == .recommendation else { return }
             let owner = account.guessOwner
             let historyKey = account.guessHistoryKey
@@ -294,8 +300,9 @@ struct HomeView: View {
                 startInitialGuessLoad()
                 return
             }
-            guard !cached.isEmpty else { load(reset: true); return }
-            loader.hydrateStartupCache(cached)
+            let effectiveCached = cached.isEmpty ? earlyCached : cached
+            guard !effectiveCached.isEmpty else { load(reset: true); return }
+            loader.hydrateStartupCache(effectiveCached)
             let pager = makeGuessPager(owner: owner, historyKey: historyKey, previous: guessPager,
                                        initialCheckpoint: nil, isFirstLoad: loadedRecommendationOwners.insert(historyKey).inserted)
             guessPager = pager
@@ -355,6 +362,15 @@ struct HomeView: View {
                 startInitialGuessLoad()
                 return
             }
+        }
+        if selected == .following {
+            // 关注 = 追更 + 收藏，去重后本地直出。
+            var seen = Set<String>()
+            let local = (model.following.map(\.drama) + model.visibleFavorites.map(\.drama))
+                .filter { seen.insert($0.id).inserted }
+            loader.setLocal(local)
+            Task { await model.refreshFollowing() }
+            return
         }
         guard selected == .recommendation else {
             loader.load(reset: reset) { try await DramaAPI.shared.home(feed: selected.rawValue, offset: $0) }
@@ -482,7 +498,7 @@ private struct ImmersiveFeed: View {
             }
         }
         .toolbar(discussion == nil ? .automatic : .hidden, for: .tabBar)
-        .modifier(RecommendationPreloadEffect(candidate: nextRecommendation, recent: preview.recent))
+        .modifier(RecommendationPreloadEffect(candidates: nextRecommendations, recent: preview.recent))
         .task(id: nearbyIDs) { await preview.frames.warm(nearbyIDs) }
         .onChange(of: loader.isLoading) { if !$0 { prefetch() } }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
@@ -675,7 +691,7 @@ private struct ImmersiveFeed: View {
         } else if loader.dramas.indices.contains(index) {
             let drama = loader.dramas[index]
             preview.play(drama, resume: model.watchedEntry(for: drama),
-                         recommendations: feed == .recommendation ? model.recommendationPreloads : nil)
+                         recommendations: model.recommendationPreloads)
         } else {
             preview.stop()
         }
@@ -684,11 +700,12 @@ private struct ImmersiveFeed: View {
     private var index: Int { current.flatMap { id in loader.dramas.firstIndex { $0.id == id } } ?? 0 }
     private var isLast: Bool { index >= loader.dramas.count - 1 }
 
-    private var nextRecommendation: Drama? {
-        guard feed == .recommendation, visible, !isPaging, !dragging, discussion == nil,
-              preview.rendered, !preview.failed, loader.dramas.indices.contains(index + 1),
-              loader.dramas[index].id == preview.dramaID else { return nil }
-        return loader.dramas[index + 1]
+    private var nextRecommendations: [Drama] {
+        // 不等当前部播出首帧就预加载后面两部，刷过去不卡封面。
+        guard visible, discussion == nil, !preview.failed else { return [] }
+        return [index + 1, index + 2].compactMap {
+            loader.dramas.indices.contains($0) ? loader.dramas[$0] : nil
+        }
     }
 
     private var nearbyIDs: [String] {
@@ -772,19 +789,28 @@ private struct ImmersiveFeed: View {
 
     @ViewBuilder private var placeholder: some View {
         if loader.isLoading || !loader.hasLoaded {
-            VStack(spacing: 16) {
+            // 先出最近观看封面垫底 + 小提示，不黑屏转圈。
+            ZStack {
                 if let last = library.visibleHistory(owner: account.historyOwner, cloud: account.history).first {
-                    Button("继续观看 · \(last.drama.title)") {
-                        model.play(last.drama, resume: last)
+                    CachedCoverView(urlString: last.drama.coverURL).ignoresSafeArea()
+                    Color.black.opacity(0.45).ignoresSafeArea()
+                }
+                VStack(spacing: 16) {
+                    if let last = library.visibleHistory(owner: account.historyOwner, cloud: account.history).first {
+                        Button("继续观看 · \(last.drama.title)") {
+                            model.play(last.drama, resume: last)
+                        }
+                        .buttonStyle(.bordered).tint(.white).lineLimit(1)
+                        .accessibilityIdentifier("home.loading.continue")
                     }
-                    .buttonStyle(.bordered).tint(.white).lineLimit(1)
-                    .accessibilityIdentifier("home.loading.continue")
-                }
-                HStack(spacing: 12) {
-                    ProgressView().tint(.white)
-                    Text(loader.error ?? "正在加载\(feed.title)…").font(.subheadline).foregroundStyle(.white.opacity(0.8))
-                }
-            }.padding(24)
+                    HStack(spacing: 8) {
+                        ProgressView().tint(.white).scaleEffect(0.8)
+                        Text("正在准备\(feed.title)").font(.caption).foregroundStyle(.white.opacity(0.75))
+                    }
+                    .padding(.horizontal, 12).padding(.vertical, 7)
+                    .background(.black.opacity(0.35), in: Capsule())
+                }.padding(24)
+            }
         } else {
             VStack(spacing: 12) {
                 Text(loader.error ?? "这一组暂时没有剧集").font(.subheadline).foregroundStyle(.white).multilineTextAlignment(.center)
@@ -958,10 +984,7 @@ private struct ImmersivePage: View {
                                                                owner: account.historyOwner, quality: model.playbackQuality) {
                         Image(decorative: image, scale: 1).resizable().scaledToFit()
                     } else {
-                        AsyncImage(url: URL(string: drama.coverURL)) { phase in
-                            if let image = phase.image { image.resizable().scaledToFill() }
-                            else { LinearGradient(colors: [Color(hex: 0x3A2A26), Color(hex: 0x141416)], startPoint: .top, endPoint: .bottom) }
-                        }
+                        CachedCoverView(urlString: drama.coverURL)
                     }
                 }
             }.clipped()
@@ -975,7 +998,7 @@ private struct ImmersivePage: View {
                 // Leave the channel bar above the preview's UIKit tap and hold recognizers.
                 if preview.failed {
                     FeedGestureView(tap: {
-                        preview.play(drama, resume: watchedEntry, recommendations: recommendation ? model.recommendationPreloads : nil)
+                        preview.play(drama, resume: watchedEntry, recommendations: model.recommendationPreloads)
                     }, holdBegan: {}, holdEnded: {})
                         .padding(.top, gestureTopInset)
                 } else if preview.player != nil {
@@ -1017,7 +1040,7 @@ private struct ImmersivePage: View {
         }.allowsHitTesting(false)
 
         // Left column: status/heat badge + title + collapsible summary + play button with preview progress.
-        // Right column: 收藏、评论、选集 aligned with the play button.
+        // Right column: 只留收藏。
         HStack(alignment: .bottom, spacing: 14) {
             VStack(alignment: .leading, spacing: 7) {
                 statusPill(watched: watched, continues: episodeNumber != nil)
@@ -1055,7 +1078,7 @@ private struct ImmersivePage: View {
                     .buttonStyle(.plain)
                 }
 
-                playButton(episodeNumber: episodeNumber)
+                watchFullBar(episodeNumber: episodeNumber)
                     .padding(.top, 2)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1068,8 +1091,6 @@ private struct ImmersivePage: View {
                 let baseFavorites = active ? (preview.detail?.favorites ?? 0) : 0
                 let displayFavorites = baseFavorites > 0 ? max(0, baseFavorites + favoriteDelta) : 0
                 let favoriteText = SeriesMetricFormat.railCount(displayFavorites, fallback: favorite ? "已收藏" : "收藏")
-                let commentCount = previewEpisode?.commentCount ?? drama.commentCount
-                let commentText = SeriesMetricFormat.railCount(commentCount, fallback: "评论")
                 Button { model.toggleFavorite(drama) } label: {
                     rail(favorite ? "star.fill" : "star", favoriteText,
                          tint: favorite ? Color(hex: 0xFFC56B) : .white)
@@ -1078,15 +1099,6 @@ private struct ImmersivePage: View {
                 .disabled(favBusy)
                 .accessibilityLabel(favorite ? "取消收藏" : "收藏")
                 .accessibilityIdentifier("immersive_favorite_\(index)")
-
-                Button(action: openComments) { rail("bubble.left", commentText) }
-                    .accessibilityLabel("评论")
-                    .accessibilityIdentifier("immersive_comments_\(index)")
-
-                detailLink {
-                    rail("square.grid.2x2", "选集")
-                }
-                .accessibilityIdentifier("immersive_episodes_\(index)")
             }
             .buttonStyle(.plain)
             .onAppear { initialFavorite = model.isFavorite(drama) }
@@ -1156,6 +1168,45 @@ private struct ImmersivePage: View {
         .padding(.vertical, 4)
         .background(.black.opacity(0.46), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(.white.opacity(0.14), lineWidth: 0.75))
+    }
+
+    /// 底部「观看完整剧」条：点进详情选集，带试播进度底纹。
+    private func watchFullBar(episodeNumber: Int?) -> some View {
+        let clampedProgress = active ? min(max(preview.progress, 0), 1) : 0
+        return detailLink {
+            HStack(spacing: 6) {
+                Image(systemName: "play.rectangle.fill").font(.system(size: 14, weight: .semibold))
+                Text(totalEpisodes > 0 ? "观看完整剧 · 全\(totalEpisodes)集" : "观看完整剧")
+                    .font(.system(size: 14, weight: .semibold))
+                if let episodeNumber {
+                    Text(verbatim: "· 看至第 \(episodeNumber) 集")
+                        .font(.system(size: 13)).foregroundStyle(.white.opacity(0.85))
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.8))
+            }
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity, minHeight: roomy ? 46 : 42)
+            .padding(.horizontal, 14)
+            .background {
+                ZStack(alignment: .leading) {
+                    Color.white.opacity(0.16)
+                    if active && preview.player != nil {
+                        GeometryReader { bar in
+                            LinearGradient(colors: [Color(hex: 0xC94426).opacity(0.5), Color(hex: 0xFF805F).opacity(0.7)],
+                                           startPoint: .leading, endPoint: .trailing)
+                                .frame(width: bar.size.width * CGFloat(clampedProgress), height: bar.size.height)
+                        }.allowsHitTesting(false)
+                    }
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(totalEpisodes > 0 ? "观看完整剧，全\(totalEpisodes)集，选集" : "观看完整剧，选集")
+        .accessibilityIdentifier("immersive_watch_full_\(index)")
     }
 
     private func playButton(episodeNumber: Int?) -> some View {

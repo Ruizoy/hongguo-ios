@@ -33,10 +33,23 @@ final class CatalogLoader: ObservableObject {
     }
 
     func hydrateStartupCache(_ cached: [Drama]) {
-        guard task == nil, offset == nil, dramas.isEmpty, let first = cached.first else { return }
+        guard task == nil, offset == nil, dramas.isEmpty, !cached.isEmpty else { return }
         isLoading = true
         error = nil
-        dramas = [first]
+        // 缓存的整组先上屏可刷，网络回来再合并新推荐，不黑屏等。
+        dramas = cached
+        preloadCovers(after: 0)
+    }
+
+    /// 关注频道走本地追更+收藏，不发网络请求。
+    func setLocal(_ local: [Drama]) {
+        cancel()
+        offset = 0
+        hasMore = false
+        error = nil
+        isLoading = false
+        dramas = local
+        preloadCovers(after: 0)
     }
 
     func loadBehindStartupCache(onComplete: (([Drama]?) -> Void)? = nil, fetch: @escaping () async throws -> DramaPage) {
@@ -118,9 +131,8 @@ final class CatalogLoader: ObservableObject {
     /// Fills URLCache, which AsyncImage reads, with the next covers (about 50 KB each, cacheable for a year).
     func preloadCovers(after index: Int) {
         guard dramas.indices.contains(index) else { return }
-        for next in dramas[(index + 1)...].prefix(9) where preloadedCovers.insert(next.coverURL).inserted {
-            guard let url = URL(string: next.coverURL), url.scheme == "https" else { continue }
-            URLSession.shared.dataTask(with: url).resume()
-        }
+        // 当前 + 后面 12 部封面进内存缓存，滑动时直接出图。
+        let urls = dramas[index...].prefix(13).map(\.coverURL).filter { preloadedCovers.insert($0).inserted }
+        Task { @MainActor in CoverImageCache.prefetch(urls) }
     }
 }

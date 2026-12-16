@@ -177,7 +177,7 @@ struct PlayerScreen: View {
             .onChange(of: touchLocked) { _ in cleanScreen = false; session.endHold(); clearLandscapeGestureHud() }
             .task(id: loadingPhase) { [phase = loadingPhase] in
                 guard session.switchedEpisode || session.seamlessTransition else { return }
-                try? await Task.sleep(for: .milliseconds(300))
+                try? await Task.sleep(for: .milliseconds(1200))
                 if !Task.isCancelled { loadingAllowedFor = phase }
             }
             // An episode that changes mid-drag (autoplay at the end of a 2× hold, for example) ends that drag. The
@@ -607,7 +607,8 @@ struct PlayerScreen: View {
 
     private func currentPage(height: CGFloat) -> some View {
         ZStack {
-            Color.black
+            CachedCoverView(urlString: session.detail.drama.coverURL)
+            Color.black.opacity(0.35)
             PlayerSurfaceView(surface: surface, aspectMode: effectiveAspectMode)
             // 弹幕在画面之上、手势层之下：开关和设置都不影响单击、双击与长按手势。
             // 带子从顶部开始（竖屏让出顶栏和底部控制，横屏保留窄顶距），底部信息区不受影响。
@@ -630,9 +631,11 @@ struct PlayerScreen: View {
                 }
             }
             // Fade the picture in once its first frame is on screen; keep the last frame visible during seamless transitions.
-            Color.black.opacity((session.rendered || session.seamlessTransition) ? 0 : 1)
+            // 未出首帧时封面垫底，不黑屏；出帧后淡出封面罩。
+            Color.black.opacity((session.rendered || session.seamlessTransition) ? 0 : 0.25)
                 .animation(session.rendered ? Animation.easeOut(duration: 0.24) : nil, value: session.rendered)
-            if !session.rendered && !session.seamlessTransition && (dragging || sliding) { EpisodePlaceholder(number: session.episode.index, title: session.detail.drama.title) }
+                .allowsHitTesting(false)
+            if !session.rendered && !session.seamlessTransition && (dragging || sliding) { EpisodePlaceholder(number: session.episode.index, title: session.detail.drama.displayTitle) }
             if surface.pipActive {
                 VStack(spacing: 10) { Image(systemName: "pip").font(.system(size: 34)); Text("正在小窗播放").font(.subheadline) }.foregroundStyle(.white.opacity(0.6))
             }
@@ -640,7 +643,11 @@ struct PlayerScreen: View {
     }
 
     private func neighbourPage(_ index: Int) -> some View {
-        ZStack { Color.black; EpisodePlaceholder(number: session.detail.episodes[index].index, title: session.detail.drama.title) }
+        ZStack {
+            CachedCoverView(urlString: session.detail.drama.coverURL)
+            Color.black.opacity(0.35)
+            EpisodePlaceholder(number: session.detail.episodes[index].index, title: session.detail.drama.displayTitle)
+        }
     }
 
     private func dragChanged(_ translation: CGFloat, _ inLandscape: Bool) {
@@ -890,7 +897,8 @@ struct PlayerScreen: View {
     }
 
     private var preparationPanel: some View {
-        VStack(spacing: 15) { ProgressView().tint(.white).scaleEffect(1.2); Text(session.stage).font(.subheadline); Text("正在准备首帧，无需等待整集下载").font(.caption2).foregroundStyle(.white.opacity(0.5)) }.padding(25).background(.black.opacity(0.45), in: RoundedRectangle(cornerRadius: 20))
+        // 弱化加载提示：只有小转圈，不再大字报「正在读取视频索引」。
+        ProgressView().tint(.white).scaleEffect(1.1).padding(14).background(.black.opacity(0.35), in: Circle())
     }
 
     private func errorPanel(_ message: String) -> some View {

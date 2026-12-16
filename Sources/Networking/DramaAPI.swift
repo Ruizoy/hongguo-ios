@@ -60,7 +60,7 @@ actor DramaAPI {
         switch feed {
         case HomeChannel.comic.rawValue:
             return try await rank(offset: offset)
-        case HomeChannel.latest.rawValue:
+        case HomeChannel.following.rawValue, "latest":
             return try await browse(genre: "short_play", filters: ["sort":"online_time"], offset: offset)
         case HomeChannel.liveAction.rawValue, "recommend", "hot":
             return try await browse(genre: "short_play", filters: ["sort":"hot_score"], offset: offset)

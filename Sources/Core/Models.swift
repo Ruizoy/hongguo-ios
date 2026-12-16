@@ -35,6 +35,15 @@ struct Drama: Identifiable, Codable, Hashable, Sendable {
         commentCount = max(0, try fields.decodeIfPresent(Int64.self, forKey: .commentCount) ?? 0)
     }
 
+    /// 展示名永不露纯 ID：占位标题显示为待补全，补全后自动换真名。
+    var displayTitle: String {
+        let clean = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if clean.isEmpty || clean == "剧集" || clean == "剧集 \(id)" || clean == id {
+            return "待补全剧名"
+        }
+        return clean
+    }
+
     func encode(to encoder: Encoder) throws {
         var fields = encoder.container(keyedBy: CodingKeys.self)
         try fields.encode(id, forKey: .id)
@@ -159,18 +168,18 @@ struct DramaPage: Sendable {
 }
 
 enum HomeChannel: String, CaseIterable, Sendable {
-    case latest
-    case liveAction = "live_action"
+    case following
     case comic
+    case liveAction = "live_action"
     case recommendation = "guess"
 
     static let preferred = Self.recommendation
 
     var title: String {
         switch self {
-        case .latest: "最新"
-        case .liveAction: "真人剧"
+        case .following: "关注"
         case .comic: "漫剧"
+        case .liveAction: "真人剧"
         case .recommendation: "推荐"
         }
     }

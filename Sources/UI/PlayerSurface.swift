@@ -28,7 +28,7 @@ final class PlayerSurface: NSObject, ObservableObject, AVPictureInPictureControl
 
     override init() {
         super.init()
-        view.backgroundColor = .black
+        view.backgroundColor = .clear // 封面垫底透出，切集不黑屏
         view.clipsToBounds = true
         view.playerLayer.videoGravity = .resizeAspect
     }

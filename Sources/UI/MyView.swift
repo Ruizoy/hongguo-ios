@@ -421,7 +421,7 @@ private struct ContinueWatchingSurface: View {
                 Text("继续观看")
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(Color(hex: 0xFFCEB6))
-                Text(entry?.drama.title ?? "还没有观看记录")
+                Text(entry?.drama.displayTitle ?? "还没有观看记录")
                     .font(.subheadline.bold())
                     .foregroundStyle(.white)
                     .lineLimit(2)

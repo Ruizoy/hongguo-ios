@@ -208,15 +208,26 @@ final class PlayerSession: ObservableObject {
         var preparedURL: URL?
         var preparedDefinition = ""
         var source: Task<VideoTrack, Error>?
+        var preparedStream: ProgressivePlayback?
+        var preparedItem: AVPlayerItem?
         if warmEpisodeID == nextEpisode.id, warmQuality == requestedQuality {
             preparedURL = warmURL
             preparedDefinition = warmDefinition
             source = warmSource
+            // 预热好的下一集流直接接管，不再重新读索引。
+            preparedStream = warmStream
+            preparedItem = warmItem
             warmURL = nil; warmDefinition = ""; warmSource = nil
+            warmStream = nil; warmItem = nil; warmStreamTicket = nil
+            if queuedItem != nil, queuePlayer?.currentItem !== queuedItem {
+                if let queuedItem { queuePlayer?.remove(queuedItem) }
+                queuedItem = nil
+            }
         }
         cancelWarm()
 
-        let keepVisibleFrame = seamless && queuePlayer != nil && (surfaceDisplayed || pictureInPicture)
+        // 切集保留上一帧直到新集首帧，不黑屏。
+        let keepVisibleFrame = queuePlayer != nil && (surfaceDisplayed || pictureInPicture) && rendered
         detachActiveItemObservers()
         if keepVisibleFrame {
             queuePlayer?.pause()
@@ -249,7 +260,13 @@ final class PlayerSession: ObservableObject {
                 var newStream: ProgressivePlayback?
                 let actualDefinition: String
                 var usedRecommendation = false
-                if let prepared {
+                if let preparedStream, let preparedItem {
+                    guard let self, self.playID == ticket, !self.stopped, !Task.isCancelled else { preparedStream.close(); return }
+                    newStream = preparedStream
+                    actualDefinition = requestedQuality
+                    item = preparedItem
+                    preparedStream.resume()
+                } else if let prepared {
                     guard let self, self.playID == ticket, !self.stopped, !Task.isCancelled else { await MediaPreparer.shared.unpin(prepared); return }
                     newURL = prepared
                     actualDefinition = preparedDefinition
@@ -809,18 +826,18 @@ final class PlayerSession: ObservableObject {
     }
 
     private func prefetchIfReady() {
-        guard !stopped, rendered, isPlaying, !prefetchStarted, index + 1 < detail.episodes.count else { return }
-        // PiP and background playback need a queued next item near the end so audio continues seamlessly.
+        guard !stopped, rendered, !prefetchStarted, index + 1 < detail.episodes.count else { return }
+        // 本集播出几秒就预热下一集（索引+首帧），切集不读索引黑屏；不等整集下载完。
         let allowAutoNext = app.autoNext && !sleepTimer.blocksAutoAdvance
         let nearEnd = duration > 0 && duration - position <= 15 * Double(app.speed)
         let streamNext = (pictureInPicture || app.backgroundPlayback) && allowAutoNext && nearEnd
-        guard streamNext || (app.preloadNext && allowAutoNext && (currentStream == nil || progress >= 0.999)) else { return }
+        guard streamNext || (app.preloadNext && (position >= 2 || nearEnd)) else { return }
         prefetchStarted = true
         let next = detail.episodes[index + 1], ticket = playID, quality = app.playbackQuality
         let source = Task { [seriesID = detail.drama.id] in
             try await DramaAPI.shared.track(episodeID: next.id, seriesID: seriesID, quality: quality)
         }
-        let streamTicket = streamNext ? UUID() : nil
+        let streamTicket = UUID()
         warmStreamTicket = streamTicket
         warmEpisodeID = next.id
         warmQuality = quality
@@ -829,33 +846,15 @@ final class PlayerSession: ObservableObject {
             do {
                 let track = try await source.value
                 try Task.checkCancellation()
-                if let streamTicket {
-                    let stream = try await ProgressivePlayback.open(track: track, episodeID: next.id) { [weak self] _, fraction in
-                        Task { @MainActor in
-                            guard let self, self.playID == streamTicket, !self.stopped, fraction.isFinite else { return }
-                            self.progress = min(max(fraction, 0), 1)
-                        }
-                    }
-                    let item = AVPlayerItem(asset: stream.asset)
-                    item.preferredForwardBufferDuration = 3
-                    await PlaybackAudioMix.install(on: item)
-                    guard let self, self.playID == ticket, !self.stopped, !Task.isCancelled,
-                          self.app.playbackQuality == quality else { stream.close(); return }
-                    self.warmStream = stream
-                    self.warmItem = item
-                    self.syncQueuedNextItem()
-                    return
-                }
-                let url = try await MediaPreparer.shared.prepare(track: track, episodeID: next.id) { _, _ in }
-                try Task.checkCancellation()
-                await MediaPreparer.shared.pin(url)
-                let item = AVPlayerItem(url: url)
+                // 流式预热：先读好索引+首部数据，切集直接播，不等整集。
+                let stream = try await ProgressivePlayback.open(track: track, episodeID: next.id)
+                try? await stream.warmRecommendation(at: 0)
+                let item = AVPlayerItem(asset: stream.asset)
+                item.preferredForwardBufferDuration = 3
                 await PlaybackAudioMix.install(on: item)
                 guard let self, self.playID == ticket, !self.stopped, !Task.isCancelled,
-                      self.app.preloadNext, self.app.playbackQuality == quality else {
-                    await MediaPreparer.shared.unpin(url); return
-                }
-                self.warmURL = url
+                      self.app.playbackQuality == quality else { stream.close(); return }
+                self.warmStream = stream
                 self.warmItem = item
                 self.warmDefinition = track.definition
                 self.syncQueuedNextItem()

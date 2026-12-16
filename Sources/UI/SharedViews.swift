@@ -1,19 +1,81 @@
 import SwiftUI
+import UIKit
+
+/// 封面内存缓存：刷流时封面先出、不闪黑。URLCache 管磁盘，这里管解码后的图。
+@MainActor
+enum CoverImageCache {
+    private static let cache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 120
+        cache.totalCostLimit = 48 * 1024 * 1024
+        return cache
+    }()
+    private static var inFlight: [String: Task<UIImage?, Never>] = [:]
+
+    static func cached(_ urlString: String) -> UIImage? { cache.object(forKey: urlString as NSString) }
+
+    static func load(_ urlString: String) async -> UIImage? {
+        if let image = cached(urlString) { return image }
+        if let task = inFlight[urlString] { return await task.value }
+        guard let url = URL(string: urlString), url.scheme == "https" else { return nil }
+        let task = Task<UIImage?, Never> {
+            var request = URLRequest(url: url)
+            request.cachePolicy = .returnCacheDataElseLoad
+            request.timeoutInterval = 15
+            guard let (data, _) = try? await URLSession.shared.data(for: request),
+                  let image = UIImage(data: data) else { return nil }
+            // 后台解码，避免首帧绘制时卡主线程。
+            let decoded = await image.byPreparingForDisplay() ?? image
+            let cost = Int(decoded.size.width * decoded.size.height * decoded.scale * decoded.scale * 4)
+            cache.setObject(decoded, forKey: urlString as NSString, cost: cost)
+            return decoded
+        }
+        inFlight[urlString] = task
+        let image = await task.value
+        inFlight[urlString] = nil
+        return image
+    }
+
+    static func prefetch(_ urlStrings: [String]) {
+        for urlString in urlStrings where cached(urlString) == nil && inFlight[urlString] == nil {
+            Task(priority: .utility) { _ = await load(urlString) }
+        }
+    }
+}
+
+/// 先查内存缓存同步出图，没有才异步加载；加载中是暖色渐变不是黑屏。
+struct CachedCoverView: View {
+    let urlString: String
+    var fill = true
+    @State private var image: UIImage?
+
+    init(urlString: String, fill: Bool = true) {
+        self.urlString = urlString
+        self.fill = fill
+        _image = State(initialValue: CoverImageCache.cached(urlString))
+    }
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(uiImage: image).resizable().aspectRatio(contentMode: fill ? .fill : .fit)
+            } else {
+                LinearGradient(colors: [Color(hex: 0x3A2A26), Color(hex: 0x1B1B1E)],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+            }
+        }
+        .task(id: urlString) {
+            if image == nil { image = await CoverImageCache.load(urlString) }
+        }
+    }
+}
 
 struct PosterView: View {
     let drama: Drama
     var ratio: CGFloat = 0.7
     var body: some View {
         GeometryReader { geometry in
-            AsyncImage(url: URL(string: drama.coverURL)) { phase in
-                if let image = phase.image { image.resizable().scaledToFill() }
-                else {
-                    ZStack {
-                        LinearGradient(colors: [Color(hex: 0xDDC3AF), Color(hex: 0x8E7062)], startPoint: .topLeading, endPoint: .bottomTrailing)
-                        VStack(spacing: 8) { Image(systemName: "film").font(.title); Text(drama.title).font(.caption).multilineTextAlignment(.center).lineLimit(3) }.foregroundStyle(.white.opacity(0.9)).padding(12)
-                    }
-                }
-            }
+            CachedCoverView(urlString: drama.coverURL)
             .frame(width: geometry.size.width, height: geometry.size.height).clipped()
         }
         .aspectRatio(ratio, contentMode: .fit)
@@ -31,7 +93,7 @@ struct DramaPoster: View {
                 .overlay(alignment: .bottomTrailing) {
                     if drama.episodeCount > 0 { Text("全 \(drama.episodeCount) 集").font(.system(size: 10, weight: .semibold)).foregroundStyle(.white).padding(.horizontal, 6).padding(.vertical, 4).background(.black.opacity(0.62), in: Capsule()).padding(7) }
                 }
-            Text(drama.title).font(.system(size: 14, weight: .semibold)).foregroundStyle(model.appearance.ink).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+            Text(drama.displayTitle).font(.system(size: 14, weight: .semibold)).foregroundStyle(model.appearance.ink).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }

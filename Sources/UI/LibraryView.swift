@@ -331,13 +331,17 @@ private struct LibraryActions: View {
 /// 播放历史 opened from 我的 or 继续观看: a page of that tab, so going back returns there and the tab bar stays put.
 /// A signed-in account's history comes first unless the entry was about this device's records.
 struct PlayHistoryView: View {
+    var isTabRoot = false
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var account = AccountService.shared
     @State private var showLocal: Bool
     @State private var editing = false
     private var showsAccount: Bool { account.historyOwner != nil && !showLocal }
 
-    init(startLocal: Bool = false) { _showLocal = State(initialValue: startLocal) }
+    init(startLocal: Bool = false, isTabRoot: Bool = false) {
+        _showLocal = State(initialValue: startLocal)
+        self.isTabRoot = isTabRoot
+    }
 
     var body: some View {
         ScrollView {
@@ -348,13 +352,15 @@ struct PlayHistoryView: View {
                 LibraryGrid(favorites: false, owner: showsAccount ? account.historyOwner : nil, editing: $editing)
             }.padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 20)
         }
-        .appBackground(model.appearance).navigationTitle("播放历史").navigationBarTitleDisplayMode(.inline).secondaryPage()
+        .appBackground(model.appearance).navigationTitle(isTabRoot ? "历史" : "播放历史").navigationBarTitleDisplayMode(.inline)
+        .toolbar(isTabRoot ? .automatic : .hidden, for: .tabBar)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { LibraryActions(favorites: false, owner: showsAccount ? account.historyOwner : nil, editing: $editing) } }
         .onChange(of: showsAccount) { _ in editing = false }
     }
 }
 
 struct FavoritesView: View {
+    var isTabRoot = false
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var account = AccountService.shared
     @State private var editing = false
@@ -364,7 +370,8 @@ struct FavoritesView: View {
             LibraryGrid(favorites: true, owner: account.historyOwner, editing: $editing).padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 20)
         }
         .refreshable { if account.authenticated { await account.refresh() } }
-        .appBackground(model.appearance).navigationTitle("我的收藏").navigationBarTitleDisplayMode(.inline).secondaryPage()
+        .appBackground(model.appearance).navigationTitle(isTabRoot ? "收藏" : "我的收藏").navigationBarTitleDisplayMode(.inline)
+        .toolbar(isTabRoot ? .automatic : .hidden, for: .tabBar)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 HStack(spacing: 12) {

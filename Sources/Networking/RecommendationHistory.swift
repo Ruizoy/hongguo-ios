@@ -84,6 +84,14 @@ actor RecommendationHistory {
         return Self.normalizedDramas(record.dramas)
     }
 
+    /// 首屏兜底：登录校验还没回来时，先拿本机最近一组缓存封面上屏。
+    func mostRecentHomeDramas() -> [Drama] {
+        guard let record = homeCache.values.max(by: { $0.updatedAt < $1.updatedAt }) else { return [] }
+        let elapsed = now().timeIntervalSince(record.updatedAt)
+        guard elapsed >= 0, elapsed < Self.homeCacheTTL else { return [] }
+        return Self.normalizedDramas(record.dramas)
+    }
+
     func rememberHomeDramas(_ dramas: [Drama], for owner: String) {
         let cleaned = Self.normalizedDramas(dramas)
         guard !cleaned.isEmpty else { return }

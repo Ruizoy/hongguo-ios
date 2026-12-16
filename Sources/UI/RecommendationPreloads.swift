@@ -99,7 +99,7 @@ final class RecommendationPreloads {
         if slots.count == 2 { slots.removeFirst() }
         let slot = Slot(drama: card, owner: owner, quality: quality, resume: resume)
         slots.append(slot)
-        slot.resolving = Task(priority: .utility) { [weak slot, weak self, weak recent] in
+        slot.resolving = Task(priority: .userInitiated) { [weak slot, weak self, weak recent] in
             do {
                 let detail = try await DramaAPI.shared.detail(drama: card)
                 try Task.checkCancellation()

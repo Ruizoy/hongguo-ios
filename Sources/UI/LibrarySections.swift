@@ -53,7 +53,7 @@ struct LibraryProgressPoster: View {
                     }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 13))
-            Text(drama.title).font(.system(size: 14, weight: .semibold)).foregroundStyle(model.appearance.ink)
+            Text(drama.displayTitle).font(.system(size: 14, weight: .semibold)).foregroundStyle(model.appearance.ink)
                 .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
         }
         .accessibilityElement(children: .ignore)
@@ -139,7 +139,7 @@ struct LibraryOverviewSection: View {
                                     }
                                 }
                                 .clipShape(RoundedRectangle(cornerRadius: 13))
-                            Text(drama.title).font(.system(size: 14, weight: .semibold)).foregroundStyle(theme.ink)
+                            Text(drama.displayTitle).font(.system(size: 14, weight: .semibold)).foregroundStyle(theme.ink)
                                 .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                         }
                         .contentShape(Rectangle())
@@ -184,7 +184,7 @@ struct LibraryOverviewSection: View {
                             HStack(spacing: 10) {
                                 PosterView(drama: entry.drama, ratio: 0.76).frame(width: 46)
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text(entry.drama.title).font(.subheadline.weight(.semibold)).foregroundStyle(theme.ink).lineLimit(1)
+                                    Text(entry.drama.displayTitle).font(.subheadline.weight(.semibold)).foregroundStyle(theme.ink).lineLimit(1)
                                     ViewThatFits(in: .horizontal) {
                                         HStack(spacing: 4) {
                                             Text("更新至 \(entry.drama.episodeCount) 集").foregroundStyle(theme.accent)
@@ -419,7 +419,7 @@ private struct FollowingRow: View {
 
     private var details: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(entry.drama.title).font(.system(size: 16, weight: .bold)).foregroundStyle(theme.ink).lineLimit(2)
+            Text(entry.drama.displayTitle).font(.system(size: 16, weight: .bold)).foregroundStyle(theme.ink).lineLimit(2)
             caption.font(.footnote).foregroundStyle(theme.muted).lineLimit(2)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

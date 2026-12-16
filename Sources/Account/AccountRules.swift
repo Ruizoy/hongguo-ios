@@ -59,8 +59,11 @@ enum AccountRules {
         }
         let id = first(video["series_id"], row["series_id"], row["book_id"], video["book_id"])
         guard ProtocolJSON.identifier(id) != nil else { return nil }
-        let title = first(row["book_name"], row["series_title"], video["series_title"], video["book_name"], video["title"], row["title"])
-        let urls = [row["thumb_url"], row["series_cover_url"], row["series_cover"], video["series_cover_url"], video["series_cover"], video["cover"], video["cover_url"], video["thumb_url"]]
+        let title = first(row["book_name"], row["series_title"], video["series_title"], video["book_name"], video["title"], row["title"],
+                          row["series_name"], video["series_name"], row["name"], video["name"], row["book_title"], video["book_title"])
+        let urls = [row["thumb_url"], row["series_cover_url"], row["series_cover"], video["series_cover_url"], video["series_cover"], video["cover"], video["cover_url"], video["thumb_url"],
+                    row["book_cover"], row["cover_url"], row["cover"], row["vertical_cover"], row["poster_url"], row["image_url"],
+                    video["book_cover"], video["vertical_cover"], video["poster_url"], video["image_url"], video["first_frame_url"]]
         let cover = urls.compactMap { ($0 as? String).map { $0.replacingOccurrences(of: "\\/", with: "/") } }.compactMap(safeImageURL).first ?? ""
         let count = [row["episode_cnt"], row["episode_count"], video["episode_cnt"], video["episode_count"]].map { ProtocolJSON.integer($0) }.first { $0 > 0 } ?? 0
         return Drama(id: id, title: title, coverURL: cover,

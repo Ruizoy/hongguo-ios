@@ -16,7 +16,7 @@ struct RootView: View {
     @EnvironmentObject private var library: LibraryStore
     @Environment(\.colorScheme) private var systemScheme
     @Environment(\.scenePhase) private var scenePhase
-    @AppStorage("hasChosenTheme") private var hasChosenTheme = false
+    @AppStorage("hasChosenTheme") private var hasChosenTheme = true
     @State private var welcomeVisible = false
     @State private var pendingTheme = AppTheme.immersive
 
@@ -27,7 +27,7 @@ struct RootView: View {
         .alert("暂时无法播放", isPresented: openErrorVisible) { Button("好") { model.openError = nil } } message: { Text(model.openError ?? "") }
         .sheet(isPresented: $welcomeVisible, onDismiss: { hasChosenTheme = true }) { themeWelcome }
         .onChange(of: model.windowStyle) { _ in model.applyWindowStyle() }
-        .onAppear { model.startAppearanceTracking(); if !hasChosenTheme { pendingTheme = model.theme; welcomeVisible = true } }
+        .onAppear { model.startAppearanceTracking() }
         .onChange(of: systemScheme) { _ in model.refreshSystemAppearance() }
         .onChange(of: scenePhase) { phase in
             if phase != .active { model.recommendationPreloads.clear(); library.flush() }
@@ -37,7 +37,11 @@ struct RootView: View {
             model.recommendationPreloads.clear()
         }
         .modifier(LaunchUpdatePrompt(deferred: updatePromptDeferred))
-        .task { if AccountService.shared.hasCredentials { await AccountService.shared.verify() } }
+        .task {
+            // 首屏推荐先走缓存/匿名流，登录校验稍后并行，不抢首帧网络。
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            if AccountService.shared.hasCredentials { await AccountService.shared.verify() }
+        }
     }
 
     @ViewBuilder private var openingOverlay: some View {
@@ -66,13 +70,13 @@ private struct RootTabView: View {
                 Image(uiImage: AppTabIcons.image(for: .home, selected: selection.index == 0, theme: model.theme))
                 Text("首页")
             }.tag(0)
-            stack { DiscoverView() }.tabItem {
-                Image(uiImage: AppTabIcons.image(for: .explore, selected: selection.index == 1, theme: model.theme))
-                Text("发现")
+            stack { PlayHistoryView(isTabRoot: true) }.tabItem {
+                Image(systemName: selection.index == 1 ? "clock.fill" : "clock")
+                Text("历史")
             }.tag(1)
-            stack { LibraryView(visit: selection.libraryVisit) }.tabItem {
-                Image(uiImage: AppTabIcons.image(for: .videoLibrary, selected: selection.index == 2, theme: model.theme))
-                Text("片单")
+            stack { FavoritesView(isTabRoot: true) }.tabItem {
+                Image(systemName: selection.index == 2 ? "star.fill" : "star")
+                Text("收藏")
             }.tag(2)
             stack { MyView() }.tabItem {
                 Image(uiImage: AppTabIcons.image(for: .person, selected: selection.index == 3, theme: model.theme))

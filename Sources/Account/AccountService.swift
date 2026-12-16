@@ -157,7 +157,10 @@ final class AccountService: ObservableObject {
 
     /// Automatically refreshes when cached cloud favorites contain placeholder titles or missing posters.
     func backfillPlaceholderFavoritesIfNeeded() async {
-        guard authenticated, !busy, favorites.contains(where: AccountRules.needsMetadata) else { return }
+        guard authenticated, !busy,
+              favorites.contains(where: AccountRules.needsMetadata)
+                || reservations.contains(where: { AccountRules.needsMetadata($0.drama) })
+                || history.contains(where: { AccountRules.needsMetadata($0.drama) }) else { return }
         await refresh()
     }
 
@@ -804,7 +807,32 @@ final class AccountService: ObservableObject {
         let online = try await fetchReservations(candidate, online: true, requireComplete: requireComplete)
         guard ticket == generation else { throw CancellationError() }
         let upcoming = try await fetchReservations(candidate, online: false, requireComplete: requireComplete)
-        return online + upcoming
+        var all = online + upcoming
+        // 预约缺封面/剧名的同样补齐，不显示纯 ID。
+        let missing = all.filter {
+            AccountRules.needsMetadata($0.drama) && ProtocolJSON.identifier(CloudReservation.unprefixed($0.id)) != nil
+        }
+        if !missing.isEmpty {
+            let probes = missing.map {
+                Drama(id: CloudReservation.unprefixed($0.id), title: $0.drama.title,
+                      coverURL: $0.drama.coverURL, summary: $0.drama.summary, episodeCount: $0.drama.episodeCount)
+            }
+            if let filled = try? await enrich(probes, candidate: candidate, ticket: ticket) {
+                let byID = Dictionary(uniqueKeysWithValues: filled.map { ($0.id, $0) })
+                all = all.map { reservation in
+                    guard let update = byID[CloudReservation.unprefixed(reservation.id)] else { return reservation }
+                    let merged = AccountRules.mergingMetadata(
+                        Drama(id: update.id, title: reservation.drama.title, coverURL: reservation.drama.coverURL,
+                              summary: reservation.drama.summary, episodeCount: reservation.drama.episodeCount),
+                        update: update)
+                    let drama = Drama(id: reservation.drama.id, title: merged.title, coverURL: merged.coverURL,
+                                      summary: merged.summary, episodeCount: merged.episodeCount)
+                    return CloudReservation(drama: drama, online: reservation.online, publishText: reservation.publishText,
+                                            publishAt: reservation.publishAt, itemID: reservation.itemID, itemType: reservation.itemType)
+                }
+            }
+        }
+        return all
     }
 
     private func fetchReservations(_ candidate: AccountCredentials, online: Bool, requireComplete: Bool = false) async throws -> [CloudReservation] {
@@ -906,7 +934,7 @@ final class AccountService: ObservableObject {
     private func enrich(_ values: [Drama], candidate: AccountCredentials, ticket: UUID) async throws -> [Drama] {
         guard ticket == generation else { throw CancellationError() }
         let previous = favorites + history.map(\.drama) + likes + reservations.map(\.drama)
-        return try await AccountRules.enrichDramas(values, previous: previous) { ids in
+        var enriched = try await AccountRules.enrichDramas(values, previous: previous) { ids in
             guard ticket == self.generation else { throw CancellationError() }
             do {
                 let (raw,_) = try await self.appJSON(candidate, path: "/reading/bookapi/multi-detail/v1/",
@@ -917,6 +945,30 @@ final class AccountService: ObservableObject {
             catch is CancellationError { throw CancellationError() }
             catch { try Task.checkCancellation(); return [:] }
         }
+        // multi-detail 没补齐的，逐部拉详情补封面/剧名（并发 6 部，最多 60 部），结果随账号缓存落盘。
+        let missing = enriched.indices.filter {
+            AccountRules.needsMetadata(enriched[$0]) && ProtocolJSON.identifier(enriched[$0].id) != nil
+        }.prefix(60)
+        for start in stride(from: 0, to: missing.count, by: 6) {
+            let batch = Array(missing[start..<min(start + 6, missing.count)])
+            let filled = await withTaskGroup(of: (Int, Drama?).self) { group in
+                for index in batch {
+                    let drama = enriched[index]
+                    group.addTask {
+                        let detail = try? await DramaAPI.shared.detail(drama: drama)
+                        return (index, detail?.drama)
+                    }
+                }
+                var results: [(Int, Drama?)] = []
+                for await result in group { results.append(result) }
+                return results
+            }
+            guard ticket == generation else { throw CancellationError() }
+            for (index, drama) in filled {
+                if let drama { enriched[index] = AccountRules.mergingMetadata(enriched[index], update: drama) }
+            }
+        }
+        return enriched
     }
     private func unique(_ values: [Drama]) -> [Drama] {
         var seen = Set<String>(); return Array(values.filter { seen.insert($0.id).inserted }.prefix(200))

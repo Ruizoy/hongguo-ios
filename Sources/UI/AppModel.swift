@@ -160,7 +160,8 @@ final class AppModel: ObservableObject {
 
     init() {
         let defaults = UserDefaults.standard
-        theme = AppTheme(rawValue: defaults.string(forKey: "theme") ?? AppTheme.immersive.rawValue) ?? .immersive
+        // 魔改版固定沉浸推荐流，打开即刷，不再弹主题选择。
+        theme = .immersive
         // The old switch 深色模式时自动切换 meant following the system.
         appearanceMode = defaults.string(forKey: "appearanceMode").flatMap(AppearanceMode.init) ?? (defaults.bool(forKey: "followSystemDark") ? .system : nil)
         autoNext = defaults.object(forKey: "autoNext") as? Bool ?? true
@@ -168,7 +169,7 @@ final class AppModel: ObservableObject {
         backgroundPlayback = defaults.bool(forKey: "backgroundPlayback")
         portraitHideStatusBar = defaults.bool(forKey: "portraitHideStatusBar")
         preloadRecommend = defaults.object(forKey: "preloadRecommend") as? Bool ?? true
-        preloadNext = defaults.object(forKey: "preloadNext") as? Bool ?? false
+        preloadNext = defaults.object(forKey: "preloadNext") as? Bool ?? true
         let saved = defaults.float(forKey: "speed")
         speed = PlaybackSpeed.normalize(saved)
         playerAspectMode = PlayerAspectMode.load(from: defaults)
