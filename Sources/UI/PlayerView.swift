@@ -607,9 +607,12 @@ struct PlayerScreen: View {
 
     private func currentPage(height: CGFloat) -> some View {
         ZStack {
-            // 封面只用内存缓存垫底，不发网络抢视频带宽；切集靠上一帧+预热流无黑屏。
-            CachedCoverView(urlString: session.detail.drama.coverURL, loadIfMissing: false)
-            Color.black.opacity(0.35)
+            Color.black
+            // 封面只在首帧前垫底；出帧后必须撤掉，否则横版视频上下会露出封面。
+            if !session.rendered && !session.seamlessTransition {
+                CachedCoverView(urlString: session.detail.drama.coverURL, loadIfMissing: false)
+                Color.black.opacity(0.35)
+            }
             PlayerSurfaceView(surface: surface, aspectMode: effectiveAspectMode)
             // 弹幕在画面之上、手势层之下：开关和设置都不影响单击、双击与长按手势。
             // 带子从顶部开始（竖屏让出顶栏和底部控制，横屏保留窄顶距），底部信息区不受影响。

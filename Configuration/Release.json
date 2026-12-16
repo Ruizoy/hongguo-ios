@@ -1,9 +1,9 @@
 {
-  "version": "0.2.4",
-  "build": 43,
+  "version": "0.2.5",
+  "build": 44,
   "repository": "Ruizoy/hongguo-ios",
   "minimumOSVersion": "16.0",
-  "minimumBuildSDK": "26.0",
+  "minimumBuildSDK": "27.1",
   "releaseNotes": [
     "片单新增概览和追更，可在连载剧详情页或选集面板添加追更，支持调整四个频道的顺序。",
     "发现页支持左右滑动切换短剧、漫剧和 AI 剧。播放器可切换原始比例和等比铺满，并记住选择。",
