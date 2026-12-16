@@ -625,11 +625,11 @@ struct PlayerMoreSheet: View {
                         }
                     }
                     HStack(spacing: 8) {
-                        ForEach([(0, 20, "20分"), (0, 45, "45分"), (1, 30, "1.5小时"), (2, 0, "2小时")], id: \.2) { h, m, title in
+                        ForEach([(hours: 0, minutes: 20, title: "20分"), (hours: 0, minutes: 45, title: "45分"), (hours: 1, minutes: 30, title: "1.5小时"), (hours: 2, minutes: 0, title: "2小时")], id: \.title) { preset in
                             Button {
-                                customDurHours = h; customDurMinutes = m
+                                customDurHours = preset.hours; customDurMinutes = preset.minutes
                             } label: {
-                                Text(title)
+                                Text(preset.title)
                                     .font(.caption2.weight(.medium))
                                     .foregroundStyle(.white.opacity(0.85))
                                     .frame(maxWidth: .infinity).frame(height: 30)
