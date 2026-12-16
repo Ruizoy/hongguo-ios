@@ -63,7 +63,7 @@ jobs:
   release:
     if: ${{ !inputs.recover_feeds_only && !contains(inputs.tag || github.ref_name, '-beta.') }}
     # macos-latest still ships Xcode 26; iPhone Duo runs only apps built with the iOS 27.1+ SDK at full size.
-    runs-on: xcode-27
+    runs-on: macos-latest
     timeout-minutes: 40
     env:
       GH_TOKEN: ${{ github.token }}
