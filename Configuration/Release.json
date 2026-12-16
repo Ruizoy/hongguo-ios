@@ -1,7 +1,7 @@
 {
-  "version": "0.2.2",
+  "version": "0.2.3",
   "build": 42,
-  "repository": "OOIUa/hongguo-ios",
+  "repository": "Ruizoy/hongguo-ios",
   "minimumOSVersion": "16.0",
   "minimumBuildSDK": "27.1",
   "releaseNotes": [
